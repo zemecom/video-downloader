@@ -303,4 +303,28 @@ final class YtDlpCommandBuilderTest extends TestCase
         $otherMetadataCommand = $otherBuilder->buildForMetadata();
         self::assertNotContains('--extractor-args', $otherMetadataCommand);
     }
+
+    public function testBuilderDoesNotSuppressWarningsByDefault(): void
+    {
+        $builder = new YtDlpCommandBuilder('https://www.youtube.com/watch?v=123');
+
+        self::assertNotContains('--no-warnings', $builder->buildForMetadata());
+        self::assertNotContains('--no-warnings', $builder->buildForDownload('best', '/tmp/video.%(ext)s', 'mkv'));
+    }
+
+    public function testDisableCookiesAndDisableForcedPlayerClient(): void
+    {
+        $builder = new YtDlpCommandBuilder('https://www.youtube.com/watch?v=123');
+        $builder->setCookiesFile('/tmp/cookies.txt');
+        self::assertTrue($builder->hasCookies());
+
+        $builder->disableCookies()->setForceYoutubePlayerClient(false);
+        $command = $builder->buildForMetadata();
+
+        self::assertFalse($builder->hasCookies());
+        self::assertNotContains('--cookies', $command);
+        self::assertNotContains('--cookies-from-browser', $command);
+        self::assertContains('--no-cookies', $command);
+        self::assertNotContains('--extractor-args', $command);
+    }
 }

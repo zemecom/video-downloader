@@ -24,6 +24,8 @@ final readonly class DownloadOptions
         public ?string $cookiesFromBrowser = null,
         public ?string $cookiesFile = null,
         public ?string $audioLanguage = null,
+        public bool $disableCookies = false,
+        public bool $forceYoutubePlayerClient = true,
     ) {}
 
     public static function fromRuntimeOptions(RuntimeOptions $options): self
@@ -52,6 +54,8 @@ final readonly class DownloadOptions
         ?string $cookiesFromBrowser = null,
         ?string $cookiesFile = null,
         ?string $audioLanguage = null,
+        ?bool $disableCookies = null,
+        ?bool $forceYoutubePlayerClient = null,
     ): self {
         return new self(
             proxy: $this->proxy,
@@ -69,6 +73,8 @@ final readonly class DownloadOptions
             cookiesFromBrowser: $cookiesFromBrowser ?? $this->cookiesFromBrowser,
             cookiesFile: $cookiesFile ?? $this->cookiesFile,
             audioLanguage: $audioLanguage ?? $this->audioLanguage,
+            disableCookies: $disableCookies ?? $this->disableCookies,
+            forceYoutubePlayerClient: $forceYoutubePlayerClient ?? $this->forceYoutubePlayerClient,
         );
     }
 }

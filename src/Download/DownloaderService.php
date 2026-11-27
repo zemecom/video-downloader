@@ -105,12 +105,17 @@ final readonly class DownloaderService
             return new DownloadResult('failed', 'metadata_failed');
         }
 
+        $effectiveOptions = $options->with(
+            disableCookies: $metadata->disableCookies,
+            forceYoutubePlayerClient: $metadata->forceYoutubePlayerClient,
+        );
+
         $resolvedFormatCode = $this->resolveRequestedFormatCode(
             formatCode: $formatCode,
             metadata: $metadata->payload,
             sourceUrl: $videoUrl,
-            outputFormat: $options->outputFormat,
-            allow4k: $options->allow4k,
+            outputFormat: $effectiveOptions->outputFormat,
+            allow4k: $effectiveOptions->allow4k,
         );
 
         try {
@@ -118,12 +123,12 @@ final readonly class DownloaderService
             $expectedFile = $this->expectedOutputResolver->resolveFromInfoJson(
                 formatCode: $resolvedFormatCode,
                 outputTemplate: $outputTemplate,
-                options: $options,
+                options: $effectiveOptions,
                 infoJsonPath: $metadata->infoJsonPath,
                 sourceUrl: $videoUrl,
             );
 
-            if ($options->dryRun) {
+            if ($effectiveOptions->dryRun) {
                 $this->logger->info('🧪 Режим dry-run: показываю результат preflight без загрузки.');
                 if (\is_string($expectedFile) && $expectedFile !== '') {
                     $this->outputFormatter->logOutputPath($expectedFile);
@@ -161,7 +166,7 @@ final readonly class DownloaderService
                 infoJsonPath: $metadata->infoJsonPath,
                 outputTemplate: $downloadTarget,
                 formatCode: $resolvedFormatCode,
-                options: $options->with(forceOverwrites: $forceOverwrites),
+                options: $effectiveOptions->with(forceOverwrites: $forceOverwrites),
                 expectedFile: $expectedFile,
                 sourceUrl: $videoUrl,
             );
@@ -208,13 +213,18 @@ final readonly class DownloaderService
             return new DownloadResult('failed', 'metadata_failed');
         }
 
+        $effectiveOptions = $options->with(
+            disableCookies: $metadata->disableCookies,
+            forceYoutubePlayerClient: $metadata->forceYoutubePlayerClient,
+        );
+
         try {
             $pair = $this->fastStreamFormatResolver->resolve(
                 $qualityPreset,
                 $metadata->payload,
-                $qualityPreset !== 'best' && $options->allow4k === false && $this->bootstrap->isYoutubeUrl($videoUrl),
-                $qualityPreset !== 'best' && $options->allow4k === false && $options->outputFormat === 'mp4' ? 'mp4' : 'mkv',
-                $options->audioLanguage,
+                $qualityPreset !== 'best' && $effectiveOptions->allow4k === false && $this->bootstrap->isYoutubeUrl($videoUrl),
+                $qualityPreset !== 'best' && $effectiveOptions->allow4k === false && $effectiveOptions->outputFormat === 'mp4' ? 'mp4' : 'mkv',
+                $effectiveOptions->audioLanguage,
             );
             if (!$pair instanceof \YtdPhp\Download\Format\FastStreamFormatPair) {
                 $this->logger->warning('⚠️ Не удалось подобрать отдельные video/audio потоки для `--fast`; использую обычную загрузку.');
@@ -222,7 +232,7 @@ final readonly class DownloaderService
                 return $this->downloadVideoInternal(
                     videoUrl: $videoUrl,
                     formatCode: $qualityPreset,
-                    options: $options,
+                    options: $effectiveOptions,
                 );
             }
 
@@ -230,20 +240,20 @@ final readonly class DownloaderService
                 formatCode: $qualityPreset,
                 metadata: $metadata->payload,
                 sourceUrl: $videoUrl,
-                outputFormat: $options->outputFormat,
-                allow4k: $options->allow4k,
+                outputFormat: $effectiveOptions->outputFormat,
+                allow4k: $effectiveOptions->allow4k,
             );
             $expectedFile = $this->expectedOutputResolver->resolveFastExpectedFile(
                 formatCode: $resolvedFormatCode,
                 outputTemplate: $outputTemplate,
-                options: $options,
+                options: $effectiveOptions,
                 infoJsonPath: $metadata->infoJsonPath,
                 metadata: $metadata->payload,
                 basePath: $basePath,
                 sourceUrl: $videoUrl,
             );
 
-            if ($options->dryRun) {
+            if ($effectiveOptions->dryRun) {
                 $this->logger->info('🧪 Режим dry-run: показываю результат preflight без загрузки.');
                 $this->outputFormatter->logOutputPath($expectedFile);
                 if (\file_exists($expectedFile)) {
@@ -281,7 +291,7 @@ final readonly class DownloaderService
                 $pair,
                 $expectedFile,
                 $videoUrl,
-                $options->with(forceOverwrites: $forceOverwrites),
+                $effectiveOptions->with(forceOverwrites: $forceOverwrites),
             );
         } finally {
             $this->temporaryStorage->removeFileIfExists($metadata->infoJsonPath);
@@ -338,8 +348,13 @@ final readonly class DownloaderService
         }
 
         $builder = new YtDlpCommandBuilder($sourceUrl);
-        $builder->setProxy($options->proxy)->setInsecure($options->insecure)->loadInfoJson($infoJsonPath);
-        if ($options->cookiesFile !== null) {
+        $builder->setProxy($options->proxy)
+            ->setInsecure($options->insecure)
+            ->setForceYoutubePlayerClient($options->forceYoutubePlayerClient)
+            ->loadInfoJson($infoJsonPath);
+        if ($options->disableCookies) {
+            $builder->disableCookies();
+        } elseif ($options->cookiesFile !== null) {
             $builder->setCookiesFile($options->cookiesFile);
         } elseif ($options->cookiesFromBrowser !== null) {
             $builder->setCookiesFromBrowser($options->cookiesFromBrowser);
@@ -394,8 +409,13 @@ final readonly class DownloaderService
         ?string $sourceUrl = null,
     ): Process {
         $builder = new YtDlpCommandBuilder($sourceUrl);
-        $builder->setProxy($options->proxy)->setInsecure($options->insecure)->loadInfoJson($infoJsonPath);
-        if ($options->cookiesFile !== null) {
+        $builder->setProxy($options->proxy)
+            ->setInsecure($options->insecure)
+            ->setForceYoutubePlayerClient($options->forceYoutubePlayerClient)
+            ->loadInfoJson($infoJsonPath);
+        if ($options->disableCookies) {
+            $builder->disableCookies();
+        } elseif ($options->cookiesFile !== null) {
             $builder->setCookiesFile($options->cookiesFile);
         } elseif ($options->cookiesFromBrowser !== null) {
             $builder->setCookiesFromBrowser($options->cookiesFromBrowser);

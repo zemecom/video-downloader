@@ -742,4 +742,96 @@ final class DownloaderServiceTest extends TestCase
         }
     }
 
+    public function testDownloadVideoPropagatesNoCookiesAfterMetadataFormatFallback(): void
+    {
+        $root = \sys_get_temp_dir() . '/ytd_php_downloader_meta_fallback_' . uniqid();
+        $binDir = $root . '/bin';
+        $downloadDir = $root . '/downloads';
+        $cookiesFile = $root . '/cookies.txt';
+        \mkdir($binDir, 0777, true);
+        \mkdir($downloadDir, 0777, true);
+        \file_put_contents($cookiesFile, "# Netscape HTTP Cookie File\n");
+
+        $fakeScript = <<<'PHP'
+#!/usr/bin/env php
+<?php
+$args = isset($_SERVER['argv']) && is_array($_SERVER['argv']) ? $_SERVER['argv'] : [];
+array_shift($args);
+
+if (in_array('--dump-json', $args, true)) {
+    if (in_array('--cookies', $args, true)) {
+        fwrite(STDERR, "ERROR: [youtube] zMK7Y0VCd1A: Requested format is not available\n");
+        exit(1);
+    }
+    fwrite(STDOUT, json_encode([
+        'title' => 'Fallback Video',
+        'id' => 'zMK7Y0VCd1A',
+        'ext' => 'mp4',
+        'resolution' => '1080p',
+    ]) . PHP_EOL);
+    exit(0);
+}
+
+$outputPath = '';
+foreach ($args as $index => $arg) {
+    if ($arg === '-o' && isset($args[$index + 1])) {
+        $outputPath = str_replace(
+            ['%(title)s', '%(id)s', '%(ext)s', '%(resolution)s'],
+            ['Fallback Video', 'zMK7Y0VCd1A', 'mp4', '1080p'],
+            $args[$index + 1],
+        );
+        break;
+    }
+}
+
+if (in_array('--get-filename', $args, true)) {
+    fwrite(STDOUT, $outputPath . PHP_EOL);
+    exit(0);
+}
+
+file_put_contents(dirname(__DIR__) . '/last-download-args.json', json_encode($args));
+file_put_contents($outputPath, 'video-bytes');
+exit(0);
+PHP;
+
+        \file_put_contents($binDir . '/yt-dlp', $fakeScript);
+        \chmod($binDir . '/yt-dlp', 0777);
+
+        $previousPath = \getenv('PATH');
+        $previousDownloadDir = \getenv('DOWNLOAD_DIR_GENERAL');
+        putenv('PATH=' . $binDir . PATH_SEPARATOR . ($previousPath !== false ? $previousPath : ''));
+        putenv('DOWNLOAD_DIR_GENERAL=' . $downloadDir);
+
+        try {
+            $bootstrap = new RuntimeBootstrap(\getcwd() ?: null);
+            $logger = new ConsoleLogger(new BufferedOutput());
+            $client = new YtDlpClient($logger);
+            $service = new DownloaderService($client, $bootstrap, $logger, new InputPrompter());
+
+            $result = $service->downloadVideo(
+                'https://www.youtube.com/watch?v=zMK7Y0VCd1A',
+                'best',
+                new \YtdPhp\Download\DownloadOptions(downloadDir: $downloadDir, cookiesFile: $cookiesFile),
+            );
+            $downloadArgs = \json_decode((string) \file_get_contents($root . '/last-download-args.json'), true);
+
+            self::assertSame('completed', $result->status);
+            self::assertFileExists($downloadDir . '/Fallback_Video_1080p.mp4');
+            self::assertIsArray($downloadArgs);
+            self::assertContains('--no-cookies', $downloadArgs);
+            self::assertNotContains('--cookies', $downloadArgs);
+        } finally {
+            if ($previousPath === false) {
+                putenv('PATH');
+            } else {
+                putenv('PATH=' . $previousPath);
+            }
+
+            if ($previousDownloadDir === false) {
+                putenv('DOWNLOAD_DIR_GENERAL');
+            } else {
+                putenv('DOWNLOAD_DIR_GENERAL=' . $previousDownloadDir);
+            }
+        }
+    }
 }
