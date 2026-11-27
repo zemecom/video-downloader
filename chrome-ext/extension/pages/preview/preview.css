@@ -44,6 +44,7 @@ body {
 }
 
 .player-shell {
+  position: relative;
   min-height: 0;
   display: flex;
   align-items: center;
@@ -54,6 +55,53 @@ body {
   box-shadow: 0 20px 60px rgba(2, 8, 20, 0.42);
 }
 
+.player-shell.hide-cursor,
+.player-shell.hide-cursor .player {
+  cursor: none;
+}
+
+.seek-hud {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%) scale(0.92);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 20px;
+  border-radius: 999px;
+  background: rgba(14, 18, 27, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.16s ease-out, transform 0.16s ease-out;
+  z-index: 10;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+}
+
+.seek-hud.visible {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+
+.seek-hud-icon {
+  font-size: 16px;
+  line-height: 1;
+  color: var(--ytd-blue-1);
+}
+
+.seek-hud-text {
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
 .player {
   display: block;
   width: 100%;
@@ -62,6 +110,22 @@ body {
   max-height: 100%;
   object-fit: contain;
   background: #000;
+  border-radius: 16px;
+}
+
+.player:focus,
+.player:focus-visible {
+  outline: 2px solid var(--ytd-blue-1);
+  animation: fadeOutOutline 0.8s ease-out forwards;
+}
+
+@keyframes fadeOutOutline {
+  0% {
+    outline-color: var(--ytd-blue-1);
+  }
+  100% {
+    outline-color: transparent;
+  }
 }
 
 .status {

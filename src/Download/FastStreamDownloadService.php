@@ -107,7 +107,16 @@ final readonly class FastStreamDownloadService
         DownloadOptions $options,
     ): Process {
         $builder = new YtDlpCommandBuilder($sourceUrl);
-        $builder->setProxy($options->proxy)->setInsecure($options->insecure);
+        $builder->setProxy($options->proxy)
+            ->setInsecure($options->insecure)
+            ->setForceYoutubePlayerClient($options->forceYoutubePlayerClient);
+        if ($options->disableCookies) {
+            $builder->disableCookies();
+        } elseif ($options->cookiesFile !== null) {
+            $builder->setCookiesFile($options->cookiesFile);
+        } elseif ($options->cookiesFromBrowser !== null) {
+            $builder->setCookiesFromBrowser($options->cookiesFromBrowser);
+        }
 
         return $this->processRunner->createProcess($builder->buildForRawStreamDownload(
             $formatId,

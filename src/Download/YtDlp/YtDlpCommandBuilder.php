@@ -6,21 +6,14 @@ namespace YtdPhp\Download\YtDlp;
 
 final class YtDlpCommandBuilder
 {
-    private const string BEST_FORMAT = 'bestvideo+bestaudio/best';
-
-    private const string FHD_FORMAT = 'bestvideo[height<=1080]+bestaudio/best[height<=1080]/bestvideo[height<=1080]+bestaudio/best[height<=1080]';
-    private const string FHD_NON_AV1_FORMAT = 'bestvideo[vcodec!^=av01][height<=1080]+bestaudio/best[vcodec!^=av01][height<=1080]/bestvideo[height<=1080]+bestaudio/best[height<=1080]';
-    private const string FHD_BROWSER_MP4_FORMAT = 'bestvideo[ext=mp4][vcodec^=avc1][height<=1080]+bestaudio[ext=m4a]/best[ext=mp4][vcodec^=avc1][acodec^=mp4a][height<=1080]/bestvideo[ext=mp4][height<=1080]+bestaudio[ext=m4a]/best[ext=mp4][height<=1080]';
-
-    private const string MEDIUM_FORMAT = 'bestvideo[height<=720]+bestaudio/best[height<=720]/bestvideo[height<=720]+bestaudio/best[height<=720]';
-    private const string MEDIUM_NON_AV1_FORMAT = 'bestvideo[vcodec!^=av01][height<=720]+bestaudio/best[vcodec!^=av01][height<=720]/bestvideo[height<=720]+bestaudio/best[height<=720]';
-    private const string MEDIUM_BROWSER_MP4_FORMAT = 'bestvideo[ext=mp4][vcodec^=avc1][height<=720]+bestaudio[ext=m4a]/best[ext=mp4][vcodec^=avc1][acodec^=mp4a][height<=720]/bestvideo[ext=mp4][height<=720]+bestaudio[ext=m4a]/best[ext=mp4][height<=720]';
-    private const string LOW_FORMAT = 'bestvideo[height<=480]+bestaudio/best[height<=480]/bestvideo[height<=480]+bestaudio/best[height<=480]';
-    private const string LOW_NON_AV1_FORMAT = 'bestvideo[vcodec!^=av01][height<=480]+bestaudio/best[vcodec!^=av01][height<=480]/bestvideo[height<=480]+bestaudio/best[height<=480]';
-    private const string LOW_BROWSER_MP4_FORMAT = 'bestvideo[ext=mp4][vcodec^=avc1][height<=480]+bestaudio[ext=m4a]/best[ext=mp4][vcodec^=avc1][acodec^=mp4a][height<=480]/bestvideo[ext=mp4][height<=480]+bestaudio[ext=m4a]/best[ext=mp4][height<=480]';
-
     /** @var list<string> */
     private array $command;
+
+    private ?string $audioLanguage = null;
+
+    private bool $forceYoutubePlayerClient = true;
+
+    private YtDlpFormatSelector $formatSelector;
 
     /**
      * @param list<string> $baseFlags
@@ -28,21 +21,145 @@ final class YtDlpCommandBuilder
     public function __construct(
         private readonly ?string $url = null,
         bool $allowPlaylist = false,
-        array $baseFlags = ['--no-warnings', '--ignore-config'],
+        array $baseFlags = ['--ignore-config'],
+        ?string $audioLanguage = null,
+        ?YtDlpFormatSelector $formatSelector = null,
     ) {
+        $this->audioLanguage = $audioLanguage !== null
+            ? self::normalizeLanguage($audioLanguage)
+            : self::resolveConfiguredAudioLanguage();
+        $this->formatSelector = $formatSelector ?? new YtDlpFormatSelector();
+
         $ytDlp = \getenv('YT_DLP_PATH') ?: 'yt-dlp';
         $this->command = [$ytDlp];
 
+        $socketTimeout = YtDlpEnvironmentConfig::resolveSocketTimeout();
+        if ($socketTimeout !== null && !\in_array('--socket-timeout', $baseFlags, true)) {
+            $baseFlags = [...$baseFlags, '--socket-timeout', $socketTimeout];
+        }
+
         $flags = $baseFlags;
         if (!$allowPlaylist) {
-            array_unshift($flags, '--no-playlist');
+            \array_unshift($flags, '--no-playlist');
         }
         $this->command = [...$this->command, ...$flags];
+
+        $defaultCookiesFile = self::resolveConfiguredCookiesFile();
+        if (
+            $defaultCookiesFile !== null
+            && !\in_array('--cookies', $baseFlags, true)
+            && !\in_array('--cookies-from-browser', $baseFlags, true)
+        ) {
+            $this->setCookiesFile($defaultCookiesFile);
+        } else {
+            $defaultCookies = \trim((string) (\getenv('YTD_COOKIES_FROM_BROWSER') ?: ''));
+            if (
+                $defaultCookies !== ''
+                && !\in_array('--cookies-from-browser', $baseFlags, true)
+                && !\in_array('--cookies', $baseFlags, true)
+            ) {
+                $this->setCookiesFromBrowser($defaultCookies);
+            }
+        }
+    }
+
+    public static function resolveConfiguredCookiesFile(): ?string
+    {
+        return YtDlpEnvironmentConfig::resolveConfiguredCookiesFile();
+    }
+
+    public static function normalizeLanguage(?string $language): ?string
+    {
+        return YtDlpEnvironmentConfig::normalizeLanguage($language);
+    }
+
+    public static function resolveConfiguredAudioLanguage(): ?string
+    {
+        return YtDlpEnvironmentConfig::resolveConfiguredAudioLanguage();
+    }
+
+    public function setAudioLanguage(?string $language): self
+    {
+        $this->audioLanguage = self::normalizeLanguage($language);
+
+        return $this;
+    }
+
+    public function getAudioLanguage(): ?string
+    {
+        return $this->audioLanguage;
+    }
+
+    public function setForceYoutubePlayerClient(bool $force): self
+    {
+        $this->forceYoutubePlayerClient = $force;
+
+        return $this;
+    }
+
+    public function isYoutubeSource(): bool
+    {
+        return $this->isYoutubeUrl($this->url);
+    }
+
+    public function hasCookies(): bool
+    {
+        return \in_array('--cookies', $this->command, true)
+            || \in_array('--cookies-from-browser', $this->command, true);
+    }
+
+    public function disableCookies(): self
+    {
+        $this->removeFlagWithValue('--cookies');
+        $this->removeFlagWithValue('--cookies-from-browser');
+        if (!\in_array('--no-cookies', $this->command, true)) {
+            $this->command[] = '--no-cookies';
+        }
+
+        return $this;
+    }
+
+    public function setCookiesFile(?string $cookiesFile): self
+    {
+        $this->removeFlagWithValue('--cookies');
+
+        if (\is_string($cookiesFile)) {
+            $trimmed = \trim($cookiesFile);
+            if (\strtolower($trimmed) === 'none') {
+                $this->removeFlagWithValue('--cookies-from-browser');
+            } elseif ($trimmed !== '') {
+                $this->removeFlagWithValue('--cookies-from-browser');
+                $this->removeFlag('--no-cookies');
+                $this->command[] = '--cookies';
+                $this->command[] = $trimmed;
+            }
+        }
+
+        return $this;
+    }
+
+    public function setCookiesFromBrowser(?string $cookiesFromBrowser): self
+    {
+        $this->removeFlagWithValue('--cookies-from-browser');
+
+        if (\is_string($cookiesFromBrowser)) {
+            $trimmed = \trim($cookiesFromBrowser);
+            if (\strtolower($trimmed) === 'none') {
+                $this->removeFlagWithValue('--cookies');
+            } elseif ($trimmed !== '') {
+                $this->removeFlagWithValue('--cookies');
+                $this->removeFlag('--no-cookies');
+                $this->command[] = '--cookies-from-browser';
+                $this->command[] = $trimmed;
+            }
+        }
+
+        return $this;
     }
 
     public function setProxy(?string $proxy): self
     {
-        if (is_string($proxy) && $proxy !== '') {
+        if (\is_string($proxy) && $proxy !== '') {
             $this->command[] = $proxy;
         }
 
@@ -67,7 +184,7 @@ final class YtDlpCommandBuilder
 
     public function loadInfoJson(?string $jsonPath): self
     {
-        if (is_string($jsonPath) && $jsonPath !== '') {
+        if (\is_string($jsonPath) && $jsonPath !== '') {
             $this->command[] = '--load-info-json';
             $this->command[] = $jsonPath;
         }
@@ -81,8 +198,9 @@ final class YtDlpCommandBuilder
     public function buildForMetadata(): array
     {
         $command = $this->command;
-        array_splice($command, 1, 0, ['--dump-json']);
-        if (is_string($this->url) && $this->url !== '') {
+        \array_splice($command, 1, 0, ['--dump-json']);
+        $command = $this->appendYoutubePlayerClient($command);
+        if (\is_string($this->url) && $this->url !== '') {
             $command[] = $this->url;
         }
 
@@ -95,7 +213,7 @@ final class YtDlpCommandBuilder
     public function buildForPlaylistMetadata(): array
     {
         $command = [...$this->command, '--flat-playlist', '--dump-single-json'];
-        if (is_string($this->url) && $this->url !== '') {
+        if (\is_string($this->url) && $this->url !== '') {
             $command[] = $this->url;
         }
 
@@ -108,7 +226,7 @@ final class YtDlpCommandBuilder
     public function buildForPlaylistItemMetadata(int $playlistIndex): array
     {
         $command = [...$this->command, '--dump-single-json', '--playlist-items', (string) $playlistIndex];
-        if (is_string($this->url) && $this->url !== '') {
+        if (\is_string($this->url) && $this->url !== '') {
             $command[] = $this->url;
         }
 
@@ -118,15 +236,26 @@ final class YtDlpCommandBuilder
     /**
      * @return list<string>
      */
-    public function buildForFilename(?string $outputPath = null): array
-    {
+    public function buildForFilename(
+        ?string $outputPath = null,
+        string $formatCode = 'best',
+        string $outputFormat = 'mkv',
+        bool $allow4k = false,
+    ): array {
         $command = $this->command;
-        array_splice($command, 1, 0, ['--get-filename']);
-        if (is_string($outputPath) && $outputPath !== '') {
+        \array_splice($command, 1, 0, ['--get-filename']);
+        if (\is_string($outputPath) && $outputPath !== '') {
             $command[] = '-o';
             $command[] = $outputPath;
         }
-        if (is_string($this->url) && $this->url !== '') {
+        $command = $this->formatSelector->applyFormatArgs(
+            $command,
+            $formatCode,
+            $outputFormat,
+            $this->isYoutubeUrl($this->url),
+            $this->audioLanguage,
+        );
+        if (\is_string($this->url) && $this->url !== '') {
             $command[] = $this->url;
         }
 
@@ -146,7 +275,13 @@ final class YtDlpCommandBuilder
         bool $allow4k = false,
     ): array {
         $command = [...$this->command, '-o', $outputTemplate];
-        $command = $this->applyFormatArgs($command, $formatCode, $outputFormat, $allow4k);
+        $command = $this->formatSelector->applyFormatArgs(
+            $command,
+            $formatCode,
+            $outputFormat,
+            $this->isYoutubeUrl($this->url),
+            $this->audioLanguage,
+        );
         $command[] = '--downloader-args';
         $command[] = 'ffmpeg_i:-http_persistent 0';
         $command[] = '--postprocessor-args';
@@ -159,9 +294,10 @@ final class YtDlpCommandBuilder
             $command[] = '--newline';
         }
         $command[] = '--concurrent-fragments';
-        $command[] = (string) max(1, $concurrentFragments);
+        $command[] = (string) \max(1, $concurrentFragments);
+        $command = $this->appendYoutubePlayerClient($command);
 
-        if (is_string($this->url) && $this->url !== '' && !\in_array('--load-info-json', $command, true)) {
+        if (\is_string($this->url) && $this->url !== '' && !\in_array('--load-info-json', $command, true)) {
             $command[] = $this->url;
         }
 
@@ -187,86 +323,62 @@ final class YtDlpCommandBuilder
             $command[] = '--newline';
         }
         $command[] = '--concurrent-fragments';
-        $command[] = (string) max(1, $concurrentFragments);
-        if (is_string($this->url) && $this->url !== '' && !\in_array('--load-info-json', $command, true)) {
+        $command[] = (string) \max(1, $concurrentFragments);
+        $command = $this->appendYoutubePlayerClient($command);
+        if (\is_string($this->url) && $this->url !== '' && !\in_array('--load-info-json', $command, true)) {
             $command[] = $this->url;
         }
 
         return $command;
     }
 
+    private function removeFlagWithValue(string $flag): void
+    {
+        $filtered = [];
+        $skipNext = false;
+        foreach ($this->command as $arg) {
+            if ($skipNext) {
+                $skipNext = false;
+                continue;
+            }
+            if ($arg === $flag) {
+                $skipNext = true;
+                continue;
+            }
+            $filtered[] = $arg;
+        }
+        $this->command = $filtered;
+    }
+
+    private function removeFlag(string $flag): void
+    {
+        $this->command = \array_values(\array_filter(
+            $this->command,
+            static fn(string $arg): bool => $arg !== $flag,
+        ));
+    }
+
     /**
      * @param list<string> $command
      * @return list<string>
      */
-    private function applyFormatArgs(array $command, string $formatCode, string $outputFormat, bool $allow4k): array
+    private function appendYoutubePlayerClient(array $command): array
     {
-        return match ($formatCode) {
-            'bestaudio' => [...$command, '-f', 'bestaudio/best', '--extract-audio', '--audio-format', 'opus'],
-            'best' => [...$command, '-f', $this->bestFormatSelector($outputFormat, $allow4k), '--merge-output-format', $outputFormat],
-            'fhd' => [...$command, '-f', $this->fhdFormatSelector($outputFormat), '--merge-output-format', $outputFormat],
-            'medium' => [...$command, '-f', $this->mediumFormatSelector($outputFormat), '--merge-output-format', $outputFormat],
-            'low' => [...$command, '-f', $this->lowFormatSelector($outputFormat), '--merge-output-format', $outputFormat],
-            default => [...$command, '-f', $formatCode, '--merge-output-format', $outputFormat],
-        };
-    }
-
-    private function bestFormatSelector(string $outputFormat, bool $allow4k): string
-    {
-        return self::BEST_FORMAT;
-    }
-
-    private function fhdFormatSelector(string $outputFormat): string
-    {
-        if ($outputFormat === 'mp4') {
-            return self::FHD_BROWSER_MP4_FORMAT . '/' . $this->fhdFallbackFormatSelector();
+        if (
+            $this->forceYoutubePlayerClient
+            && $this->isYoutubeUrl($this->url)
+            && !\in_array('--extractor-args', $command, true)
+        ) {
+            $command[] = '--extractor-args';
+            $command[] = 'youtube:player_client=tv_samsung,visionos';
         }
 
-        return $this->fhdFallbackFormatSelector();
-    }
-
-    private function fhdFallbackFormatSelector(): string
-    {
-        return $this->isYoutubeUrl($this->url)
-            ? self::FHD_NON_AV1_FORMAT
-            : self::FHD_FORMAT;
-    }
-
-    private function mediumFormatSelector(string $outputFormat): string
-    {
-        if ($outputFormat === 'mp4') {
-            return self::MEDIUM_BROWSER_MP4_FORMAT . '/' . $this->mediumFallbackFormatSelector();
-        }
-
-        return $this->mediumFallbackFormatSelector();
-    }
-
-    private function mediumFallbackFormatSelector(): string
-    {
-        return $this->isYoutubeUrl($this->url)
-            ? self::MEDIUM_NON_AV1_FORMAT
-            : self::MEDIUM_FORMAT;
-    }
-
-    private function lowFormatSelector(string $outputFormat): string
-    {
-        if ($outputFormat === 'mp4') {
-            return self::LOW_BROWSER_MP4_FORMAT . '/' . $this->lowFallbackFormatSelector();
-        }
-
-        return $this->lowFallbackFormatSelector();
-    }
-
-    private function lowFallbackFormatSelector(): string
-    {
-        return $this->isYoutubeUrl($this->url)
-            ? self::LOW_NON_AV1_FORMAT
-            : self::LOW_FORMAT;
+        return $command;
     }
 
     private function isYoutubeUrl(?string $videoUrl): bool
     {
-        if (!is_string($videoUrl) || $videoUrl === '') {
+        if (!\is_string($videoUrl) || $videoUrl === '') {
             return false;
         }
 

@@ -12,5 +12,7 @@ final readonly class DownloadMetadata
     public function __construct(
         public string $infoJsonPath,
         public array $payload,
+        public bool $disableCookies = false,
+        public bool $forceYoutubePlayerClient = true,
     ) {}
 }
