@@ -1,5 +1,9 @@
 const player =
   typeof document !== 'undefined' ? document.querySelector('.player') : null;
+const playerShellNode =
+  typeof document !== 'undefined'
+    ? document.querySelector('.player-shell')
+    : null;
 const filePathNode =
   typeof document !== 'undefined' ? document.querySelector('.file-path') : null;
 const statusNode =
@@ -22,6 +26,7 @@ let recentDownloadId = null;
 let originTabId = null;
 let seekHudTimer = null;
 let seekHudHideTimer = null;
+let mouseInactivityTimer = null;
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   initPreview();
@@ -52,6 +57,29 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (statusNode) {
       statusNode.textContent = '';
     }
+    player?.blur();
+    resetMouseInactivity();
+  });
+
+  player?.addEventListener('pause', () => {
+    if (mouseInactivityTimer) {
+      clearTimeout(mouseInactivityTimer);
+    }
+    playerShellNode?.classList.remove('hide-cursor');
+  });
+
+  player?.addEventListener('click', () => {
+    player?.blur();
+  });
+
+  playerShellNode?.addEventListener('pointermove', resetMouseInactivity);
+  playerShellNode?.addEventListener('pointerdown', resetMouseInactivity);
+  playerShellNode?.addEventListener('mouseleave', () => {
+    if (mouseInactivityTimer) {
+      clearTimeout(mouseInactivityTimer);
+    }
+    playerShellNode?.classList.remove('hide-cursor');
+    player?.blur();
   });
 
   player?.addEventListener('error', () => {
@@ -302,6 +330,24 @@ function sendRuntimeMessage(message) {
   });
 }
 
+function resetMouseInactivity() {
+  if (!playerShellNode) {
+    return;
+  }
+  playerShellNode.classList.remove('hide-cursor');
+  if (mouseInactivityTimer) {
+    clearTimeout(mouseInactivityTimer);
+  }
+  if (player && !player.paused) {
+    mouseInactivityTimer = setTimeout(() => {
+      if (player && !player.paused) {
+        playerShellNode.classList.add('hide-cursor');
+        player.blur();
+      }
+    }, 2500);
+  }
+}
+
 function calculateSeekTarget(currentTime, duration, offsetSeconds) {
   if (!Number.isFinite(duration) || duration <= 0) {
     return null;
@@ -323,6 +369,8 @@ function seekBy(seconds) {
   if (targetTime !== null) {
     player.currentTime = targetTime;
     showSeekHud(seconds);
+    player.blur();
+    resetMouseInactivity();
   }
 }
 
@@ -425,6 +473,7 @@ function handlePreviewKeydown(event, options = {}) {
     if (targetTime !== null && targetPlayer) {
       targetPlayer.currentTime = targetTime;
       onSeek?.(-5);
+      targetPlayer.blur?.();
     }
     return true;
   }
@@ -447,6 +496,7 @@ function handlePreviewKeydown(event, options = {}) {
     if (targetTime !== null && targetPlayer) {
       targetPlayer.currentTime = targetTime;
       onSeek?.(5);
+      targetPlayer.blur?.();
     }
     return true;
   }
@@ -470,6 +520,7 @@ function handlePreviewKeydown(event, options = {}) {
         targetPlayer.pause?.();
       }
     }
+    targetPlayer?.blur?.();
     return true;
   }
 
@@ -479,6 +530,7 @@ function handlePreviewKeydown(event, options = {}) {
     }
     if (targetPlayer) {
       targetPlayer.muted = !targetPlayer.muted;
+      targetPlayer.blur?.();
     }
     return true;
   }
@@ -492,6 +544,7 @@ function handlePreviewKeydown(event, options = {}) {
     } else {
       exitFullscreen?.();
     }
+    targetPlayer?.blur?.();
     return true;
   }
 

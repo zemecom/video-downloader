@@ -55,6 +55,11 @@ body {
   box-shadow: 0 20px 60px rgba(2, 8, 20, 0.42);
 }
 
+.player-shell.hide-cursor,
+.player-shell.hide-cursor .player {
+  cursor: none;
+}
+
 .seek-hud {
   position: absolute;
   top: 50%;
